@@ -14,6 +14,15 @@ pub use yami_px::{font, gfx, icons, look, paths, theme, ui};
 
 use std::path::PathBuf;
 
+const HELP: &str = "yami-view [FILE|DIR…]   pictures: several files — flip through them; one — its folder; a folder — its pictures
+yami-view install | uninstall | deps
+yami-view shot [-o DIR] [--lang en]
+
+keys: ←/→ previous/next · +/- zoom · 0 fit · 1 actual size · 2 double · r/shift+r rotate · h/v flip
+      c crop · ctrl+c copy · ctrl+s save · ctrl+shift+s save as · ctrl+z undo · w set as wallpaper
+      space slideshow · f fullscreen · i details · b background · e show in folder · delete trash · esc quit
+look: ~/.config/yami/style.json and style.view.json";
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(c) = yami_px::install::dispatch(&setup::SPEC, &args) {
@@ -24,8 +33,8 @@ fn main() {
             println!("yami-view {}", env!("CARGO_PKG_VERSION"));
             return;
         }
-        Some("-h") | Some("--help") => {
-            println!("yami-view [FILE|DIR…] | install | uninstall | deps | shot [-o DIR] [--lang en]");
+        Some("-h") | Some("--help") | Some("help") => {
+            println!("{HELP}");
             return;
         }
         Some("shot") => std::process::exit(shot(&args[1..])),
