@@ -91,8 +91,7 @@ fn shot(args: &[String]) -> i32 {
     i18n::audit(audit);
     yami_px::gfx::watch_text(args.iter().any(|a| a == "--fit"));
     let _ = std::fs::create_dir_all(&out);
-    let dir = std::env::temp_dir().join(format!("yami-view-shot-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let Ok(dir) = yami_px::paths::private_tmp("yami-view-shot") else { return 1 };
     // картинка: пиксель-арт 48×32 в палитре
     let t = look.theme;
     let mut img = image::RgbaImage::new(48, 32);

@@ -113,7 +113,8 @@ pub fn scaled(r: &RgbaImage, w: u32, h: u32) -> Img {
 pub fn save(pic: &Pic, to: &Path) -> Result<(), String> {
     let f = &pic.frames.first().ok_or("пусто")?.0;
     let ext = to.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let tmp = to.with_extension(format!("{ext}.tmp~"));
+    let name = to.file_name().and_then(|n| n.to_str()).unwrap_or("img");
+    let tmp = to.with_file_name(format!(".{name}.tmp~{}", std::process::id()));
     let r = if ext == "jpg" || ext == "jpeg" {
         // jpeg без альфы, качество 92
         let rgb = image::DynamicImage::ImageRgba8(f.clone()).to_rgb8();
@@ -125,8 +126,11 @@ pub fn save(pic: &Pic, to: &Path) -> Result<(), String> {
         let fmt = image::ImageFormat::from_extension(&ext).unwrap_or(image::ImageFormat::Png);
         f.save_with_format(&tmp, fmt).map_err(|e| e.to_string())
     };
-    r?;
-    std::fs::rename(&tmp, to).map_err(|e| e.to_string())
+    let r = r.and_then(|()| std::fs::rename(&tmp, to).map_err(|e| e.to_string()));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
 }
 
 /// в корзину freedesktop: общая с yami-files (yami_px::trash: своя корзина на чужом диске — только
@@ -157,8 +161,7 @@ mod tests {
     // каждое расширение из EXTS открывается: список и фичи image в Cargo.toml не расходятся
     #[test]
     fn every_listed_extension_opens() {
-        let dir = std::env::temp_dir().join(format!("yami-view-ext-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = yami_px::paths::private_tmp("yami-view-ext").unwrap();
         let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(4, 4, |x, y| image::Rgb([x as u8 * 60, y as u8 * 60, 90])));
         for ext in EXTS {
             let fmt = match *ext {
