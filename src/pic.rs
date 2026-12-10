@@ -2,7 +2,7 @@
 // отражение, кадр), сохранение, корзина.
 
 use crate::gfx::Img;
-use image::{AnimationDecoder, RgbaImage};
+use image::{AnimationDecoder, ImageDecoder, RgbaImage};
 use std::path::{Path, PathBuf};
 
 // только то, что умеет декодер (фичи image в Cargo.toml): файл из списка, который не открыть, — хуже его отсутствия
@@ -43,13 +43,25 @@ impl Pic {
 
 /// кадры анимации с потолком: не больше 600 и 1 ГБ вместе (GIF 4000×4000 на тысячу кадров
 /// иначе съел бы всю память раньше, чем мы их обрежем)
+const ANIM_MAX_BYTES: u64 = 1 << 30;
+
+fn animation_limits(dec: &impl ImageDecoder) -> image::ImageResult<image::Limits> {
+    let mut limits = image::Limits::default();
+    // Декодеру нужны буферы текущего кадра, холста и предыдущего состояния.
+    limits.max_alloc = Some(ANIM_MAX_BYTES / 4);
+    let (w, h) = dec.dimensions();
+    limits.reserve(u64::from(w).saturating_mul(u64::from(h)).saturating_mul(4))?;
+    limits.max_alloc = Some(ANIM_MAX_BYTES);
+    Ok(limits)
+}
+
 fn capped(fr: image::Frames<'_>) -> Result<Vec<image::Frame>, image::ImageError> {
     let mut out = vec![];
     let mut total = 0u64;
     for f in fr.take(600) {
         let f = f?;
         total += f.buffer().len() as u64;
-        if total > 1 << 30 {
+        if total > ANIM_MAX_BYTES {
             break;
         }
         out.push(f);
@@ -72,7 +84,9 @@ pub fn load(p: &Path) -> Result<Pic, String> {
     };
     if fmt == Some(image::ImageFormat::Gif) {
         let f = std::io::BufReader::new(std::fs::File::open(p).map_err(|e| e.to_string())?);
-        if let Ok(dec) = image::codecs::gif::GifDecoder::new(f) {
+        if let Ok(mut dec) = image::codecs::gif::GifDecoder::new(f) {
+            let limits = animation_limits(&dec).map_err(|e| e.to_string())?;
+            dec.set_limits(limits).map_err(|e| e.to_string())?;
             if let Ok(fr) = capped(dec.into_frames()) {
                 if !fr.is_empty() {
                     return Ok(Pic { path: p.into(), frames: anim(fr), bytes, format, edited: false });
@@ -84,6 +98,7 @@ pub fn load(p: &Path) -> Result<Pic, String> {
         let f = std::io::BufReader::new(std::fs::File::open(p).map_err(|e| e.to_string())?);
         if let Ok(dec) = image::codecs::webp::WebPDecoder::new(f) {
             if dec.has_animation() {
+                animation_limits(&dec).map_err(|e| e.to_string())?;
                 if let Ok(fr) = capped(dec.into_frames()) {
                     if !fr.is_empty() {
                         return Ok(Pic { path: p.into(), frames: anim(fr), bytes, format, edited: false });
@@ -111,26 +126,40 @@ pub fn scaled(r: &RgbaImage, w: u32, h: u32) -> Img {
 }
 
 pub fn save(pic: &Pic, to: &Path) -> Result<(), String> {
+    use std::io::{BufWriter, ErrorKind, Write};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
     let f = &pic.frames.first().ok_or("пусто")?.0;
     let ext = to.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let name = to.file_name().and_then(|n| n.to_str()).unwrap_or("img");
-    let tmp = to.with_file_name(format!(".{name}.tmp~{}", std::process::id()));
-    let r = if ext == "jpg" || ext == "jpeg" {
-        // jpeg без альфы, качество 92
-        let rgb = image::DynamicImage::ImageRgba8(f.clone()).to_rgb8();
-        std::fs::File::create(&tmp).map_err(|e| e.to_string()).and_then(|file| {
-            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), 92);
-            enc.encode_image(&rgb).map_err(|e| e.to_string())
-        })
-    } else {
-        let fmt = image::ImageFormat::from_extension(&ext).unwrap_or(image::ImageFormat::Png);
-        f.save_with_format(&tmp, fmt).map_err(|e| e.to_string())
-    };
-    let r = r.and_then(|()| std::fs::rename(&tmp, to).map_err(|e| e.to_string()));
-    if r.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+    // Имя временного файла не зависит от длины имени снимка. Пишем в открытый файл без повторного открытия по пути.
+    let pid = std::process::id();
+    for _ in 0..32 {
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = to.with_file_name(format!(".yami-view-{pid}-{seq}.tmp"));
+        let file = match std::fs::File::create_new(&tmp) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        let result = (|| {
+            let mut out = BufWriter::new(file);
+            if ext == "jpg" || ext == "jpeg" {
+                // jpeg без альфы, качество 92
+                let rgb = image::DynamicImage::ImageRgba8(f.clone()).to_rgb8();
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode_image(&rgb)
+            } else {
+                let fmt = image::ImageFormat::from_extension(&ext).unwrap_or(image::ImageFormat::Png);
+                f.write_to(&mut out, fmt)
+            }.map_err(|e| e.to_string())?;
+            out.flush().map_err(|e| e.to_string())?;
+            std::fs::rename(&tmp, to).map_err(|e| e.to_string())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        return result;
     }
-    r
+    Err(std::io::Error::from(ErrorKind::AlreadyExists).to_string())
 }
 
 /// в корзину freedesktop: общая с yami-files (yami_px::trash: своя корзина на чужом диске — только
@@ -157,6 +186,18 @@ pub fn human(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saves_to_long_name() {
+        let dir = yami_px::paths::private_tmp("yami-view-save").unwrap();
+        let path = dir.join(format!("{}.png", "a".repeat(246)));
+        let pixels = RgbaImage::from_pixel(2, 3, image::Rgba([1, 2, 3, 255]));
+        let pic = Pic { path: path.clone(), frames: vec![(pixels.clone(), 0)], bytes: 0, format: String::new(), edited: true };
+        save(&pic, &path).unwrap();
+        assert_eq!(load(&path).unwrap().frames[0].0, pixels);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     // каждое расширение из EXTS открывается: список и фичи image в Cargo.toml не расходятся
     #[test]
