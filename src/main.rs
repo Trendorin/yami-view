@@ -7,6 +7,7 @@
 mod setup;
 mod app;
 mod i18n;
+mod layouts;
 mod pic;
 mod view;
 
