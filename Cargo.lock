@@ -740,6 +740,7 @@ dependencies = [
  "smithay-client-toolkit",
  "wayland-client",
  "wayland-protocols",
+ "xkbcommon",
  "yami-px",
 ]
 

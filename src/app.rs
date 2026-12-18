@@ -15,7 +15,7 @@ use smithay_client_toolkit::{
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
-        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+        keyboard::{KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers, RawModifiers},
         pointer::{cursor_shape::CursorShapeManager, PointerEvent, PointerEventKind, PointerHandler},
         Capability, SeatHandler, SeatState,
     },
@@ -79,6 +79,7 @@ pub struct App {
     pointer: Option<wl_pointer::WlPointer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     mods: Modifiers,
+    layouts: crate::layouts::Layouts,
     drag: Option<Drag>,
     press_act: Option<Act>,
     last_click: Option<Instant>,
@@ -183,6 +184,7 @@ pub fn run(mut v: V) {
         pointer: None,
         keyboard: None,
         mods: Modifiers::default(),
+        layouts: crate::layouts::Layouts::default(),
         drag: None,
         press_act: None,
         last_click: None,
@@ -449,26 +451,26 @@ impl App {
             Keysym::Delete => v.btn("trash"),
             Keysym::plus | Keysym::equal | Keysym::KP_Add => v.zoom_at(1.25, cx, cy),
             Keysym::minus | Keysym::KP_Subtract => v.zoom_at(0.8, cx, cy),
-            _ => match e.raw_code {
-                // по физическим клавишам — и в русской раскладке
-                11 => v.btn("fit"),                      // 0
-                2 => v.btn("one"),                       // 1
-                3 => v.set_zoom(2.0),                    // 2
-                19 if s => v.btn("rotl"),                // shift+r
-                19 => v.btn("rotr"),                     // r
-                35 => v.btn("fliph"),                    // h
-                47 if !c => v.btn("flipv"),              // v
-                46 if c => v.btn("copy"),                // ctrl+c
-                46 => v.btn("crop"),                     // c
-                31 if c && s => v.btn("saveas"),         // ctrl+shift+s
-                31 if c => v.btn("save"),                // ctrl+s
-                44 if c => v.undo(),                     // ctrl+z
-                33 => v.btn("full"),                     // f
-                23 => v.btn("info"),                     // i
-                48 => v.btn("bg"),                       // b
-                17 => v.btn("wall"),                     // w
-                18 => v.btn("folder"),                   // e
-                16 if c => self.quit = true,             // ctrl+q
+            // по букве раскладки (AZERTY, QWERTZ, Dvorak), в русской — по первой латинской
+            _ => match self.layouts.chord(e.raw_code) {
+                Some('0') => v.btn("fit"),
+                Some('1') => v.btn("one"),
+                Some('2') => v.set_zoom(2.0),
+                Some('r') if s => v.btn("rotl"),
+                Some('r') => v.btn("rotr"),
+                Some('h') => v.btn("fliph"),
+                Some('v') if !c => v.btn("flipv"),
+                Some('c') if c => v.btn("copy"),
+                Some('c') => v.btn("crop"),
+                Some('s') if c && s => v.btn("saveas"),
+                Some('s') if c => v.btn("save"),
+                Some('z') if c => v.undo(),
+                Some('f') => v.btn("full"),
+                Some('i') => v.btn("info"),
+                Some('b') => v.btn("bg"),
+                Some('w') => v.btn("wall"),
+                Some('e') => v.btn("folder"),
+                Some('q') if c => self.quit = true,
                 _ => {}
             },
         }
@@ -678,8 +680,15 @@ impl KeyboardHandler for App {
         self.key(&e);
     }
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
-    fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, m: Modifiers, _: RawModifiers, _: u32) {
+    fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, m: Modifiers, _: RawModifiers, layout: u32) {
         self.mods = m;
+        self.layouts.active = layout as usize;
+    }
+    // раскладки для сочетаний: новая карта приходит при входе в окно и при смене раскладок в композиторе
+    fn update_keymap(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, km: Keymap<'_>) {
+        let active = self.layouts.active;
+        self.layouts = crate::layouts::Layouts::from_string(km.as_string());
+        self.layouts.active = active;
     }
 }
 

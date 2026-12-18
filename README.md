@@ -58,6 +58,9 @@ yami-view shot -o DIR       # the window as PNG without Wayland
 | W, E, Delete | set as wallpaper, open its folder, to the trash |
 | Esc, Ctrl+Q | close |
 
+Letter keys follow your layout: Ctrl+Z is where Z is on AZERTY, QWERTZ or Dvorak, and in Russian,
+Greek or another non-Latin layout they take the keys of your first Latin one.
+
 «Set as wallpaper» outside the yami desktop runs the command in `wallpaperCmd` of `style.json`,
 `{}` is the picture: `"wallpaperCmd": "swww img {}"`, `"swaybg -m fill -i {}"` or anything else.
 The path goes as its own argument, never through a shell.
