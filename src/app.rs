@@ -449,28 +449,37 @@ impl App {
             Keysym::Delete => v.btn("trash"),
             Keysym::plus | Keysym::equal | Keysym::KP_Add => v.zoom_at(1.25, cx, cy),
             Keysym::minus | Keysym::KP_Subtract => v.zoom_at(0.8, cx, cy),
-            _ => match e.raw_code {
-                // по физическим клавишам — и в русской раскладке
-                11 => v.btn("fit"),                      // 0
-                2 => v.btn("one"),                       // 1
-                3 => v.set_zoom(2.0),                    // 2
-                19 if s => v.btn("rotl"),                // shift+r
-                19 => v.btn("rotr"),                     // r
-                35 => v.btn("fliph"),                    // h
-                47 if !c => v.btn("flipv"),              // v
-                46 if c => v.btn("copy"),                // ctrl+c
-                46 => v.btn("crop"),                     // c
-                31 if c && s => v.btn("saveas"),         // ctrl+shift+s
-                31 if c => v.btn("save"),                // ctrl+s
-                44 if c => v.undo(),                     // ctrl+z
-                33 => v.btn("full"),                     // f
-                23 => v.btn("info"),                     // i
-                48 => v.btn("bg"),                       // b
-                17 => v.btn("wall"),                     // w
-                18 => v.btn("folder"),                   // e
-                16 if c => self.quit = true,             // ctrl+q
-                _ => {}
-            },
+            _ => {
+                // на латинских раскладках (AZERTY, QWERTZ, Dvorak…) берём символ keysym,
+                // на нелатинских (кириллица…) — физический evdev-код (#1)
+                let code = match e.keysym.key_char().filter(|ch| ch.is_ascii()).map(|ch| ch.to_ascii_lowercase()) {
+                    Some('0') => 11, Some('1') => 2, Some('2') => 3,
+                    Some('b') => 48, Some('c') => 46, Some('e') => 18, Some('f') => 33, Some('h') => 35, Some('i') => 23,
+                    Some('q') => 16, Some('r') => 19, Some('s') => 31, Some('v') => 47, Some('w') => 17, Some('z') => 44,
+                    _ => e.raw_code,
+                };
+                match code {
+                    11 => v.btn("fit"),                      // 0
+                    2 => v.btn("one"),                       // 1
+                    3 => v.set_zoom(2.0),                    // 2
+                    19 if s => v.btn("rotl"),                // shift+r
+                    19 => v.btn("rotr"),                     // r
+                    35 => v.btn("fliph"),                    // h
+                    47 if !c => v.btn("flipv"),              // v
+                    46 if c => v.btn("copy"),                // ctrl+c
+                    46 => v.btn("crop"),                     // c
+                    31 if c && s => v.btn("saveas"),         // ctrl+shift+s
+                    31 if c => v.btn("save"),                // ctrl+s
+                    44 if c => v.undo(),                     // ctrl+z
+                    33 => v.btn("full"),                     // f
+                    23 => v.btn("info"),                     // i
+                    48 => v.btn("bg"),                       // b
+                    17 if !c => v.btn("wall"),               // w
+                    18 => v.btn("folder"),                   // e
+                    16 if c => self.quit = true,             // ctrl+q
+                    _ => {}
+                }
+            }
         }
         self.effects();
         self.dirty = true;
