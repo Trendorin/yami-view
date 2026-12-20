@@ -795,7 +795,7 @@ fn bar(ui: &mut Ui, v: &V, w: i32, h: i32) {
             let s = tip(a);
             if !s.is_empty() {
                 let sw = ui.w(PX, s) + 18;
-                let tr = R::new(((px as i32) - sw / 2).clamp(4, w - sw - 4), r.y - 28, sw, 22);
+                let tr = R::new(((px as i32) - sw / 2).clamp(4, (w - sw - 4).max(4)), r.y - 28, sw, 22);
                 ui.cv.pxbox(tr, &BoxStyle::new(t.panel, t.red));
                 ui.text_center(PX, tr, s, t.text);
             }

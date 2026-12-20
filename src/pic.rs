@@ -109,9 +109,12 @@ pub fn load(p: &Path) -> Result<Pic, String> {
     }
     let mut rd = rd;
     let mut lim = image::Limits::default();
-    lim.max_alloc = Some(1 << 30);
+    lim.max_alloc = Some(256 << 20);
     rd.limits(lim);
     let img = rd.decode().map_err(|e| e.to_string())?;
+    if (img.width() as u64).saturating_mul(img.height() as u64).saturating_mul(4) > (256 << 20) {
+        return Err("image too large".into());
+    }
     Ok(Pic { path: p.into(), frames: vec![(img.to_rgba8(), 0)], bytes, format, edited: false })
 }
 
