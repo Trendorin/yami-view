@@ -372,10 +372,9 @@ impl App {
             }
             self.blur_on = want_blur;
         }
-        if self.anim {
-            surf.frame(&self.qh, surf.clone());
-            self.frame_pending = true;
-        }
+        // следующий кадр — когда монитор покажет этот: мышь шлёт движения до 1000 раз в секунду
+        surf.frame(&self.qh, surf.clone());
+        self.frame_pending = true;
         let _ = buffer.attach_to(&surf);
         surf.commit();
     }
